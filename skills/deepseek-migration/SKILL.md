@@ -95,7 +95,8 @@ Creates, with correct modes (dir `0700`, key `0600`, launchers `0700`):
 - `~/.config/deepseek-claude/claude/` — the profile itself
 - `~/.local/bin/deepseek-claude` — launcher, safe permission prompts
 - `~/.local/bin/dsd` — same, plus `--dangerously-skip-permissions`
-- `link-ccd-skills.sh`, `merge-ccd-config.py` — sync helpers, re-run on every launch
+- `link-ccd-skills.sh`, `merge-ccd-config.py`, `setup-claude-mem.sh` — sync helpers, re-run on every launch
+- `~/.claude-mem-dsd/` — isolated claude-mem store when the plugin is enabled (see below)
 - a marked alias block in `~/.zshrc` (alias name via `DSD_ALIAS`, default `dsd`)
 
 Pass `--force` only to replace an existing launcher; without it an existing launcher is
@@ -157,6 +158,28 @@ That writes to the profile's `settings.json`, but `merge-ccd-config.py` re-copie
 difference, add the plugin to `DISABLED_PLUGINS` in the profile's `profile.env`
 (exposed as `DSD_DISABLED_PLUGINS`), or drop the plugin from ccd's `enabledPlugins`.
 
+### claude-mem
+
+claude-mem is a provider-bound plugin with its own background worker and LLM
+provider setting. Left alone it reads ccd's `~/.claude-mem` and tries to use the
+Claude subscription keychain, which fails in dsd when that login expires or bills
+the wrong account. `setup-claude-mem.sh` (run by bootstrap and on each launch)
+handles it idempotently:
+
+- Separate store: `~/.claude-mem-dsd`, worker port = ccd's port + 1 (`37778`), exported
+  as `CLAUDE_MEM_DATA_DIR` / `CLAUDE_MEM_WORKER_PORT` in `profile.env`.
+- `settings.json` switches `CLAUDE_MEM_PROVIDER` to `openai-compatible` with the
+  DeepSeek preset (`https://api.deepseek.com/v1` + the model from `DSD_SMALL_MODEL`,
+  bracketed suffix stripped), `CLAUDE_MEM_WORK_VIEW_AGENT=api`, quota fallback `off`.
+- `.env` gets `OPENAI_COMPAT_API_KEY` (mode `0600`) from `api-key`.
+- History is **not** shared between profiles. If the user wants a one-time snapshot of
+  ccd's history in the dsd store, stop both workers and copy the DB + Chroma dir per
+  the README recipe; clear `pending_messages` in the copy so the failed backlog is not
+  replayed. Keep the copied DB's device identity matching
+  `CLAUDE_MEM_CLOUD_SYNC_DEVICE_ID` in settings or the worker refuses to start.
+- Verify: `verify.sh` checks the data dir mode, provider/model/endpoint, key file mode,
+  and that the worker port differs from ccd's.
+
 ### 5. Pin the model IDs
 
 Edit `~/.config/deepseek-claude/profile.env`. Defaults the launcher understands:
@@ -189,7 +212,8 @@ Tell the user explicitly:
 ### 7. Rollback
 
 Delete the launchers and the profile directory, and remove only the marked alias block
-from `~/.zshrc`. `bootstrap.sh --rollback` does exactly this.
+from `~/.zshrc`. `bootstrap.sh --rollback` does exactly this and keeps any claude-mem
+store (`~/.claude-mem-dsd`) — remove it by hand if the memories should go too.
 
 Do **not** restore a whole `zshrc` backup — unrelated edits made since will be lost.
 The current setup keeps dated backups under `backups/` for reference only.

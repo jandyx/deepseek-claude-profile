@@ -98,6 +98,7 @@ directory and then wires the two together:
 | `commands/`, `agents/`, `CLAUDE.md` | project approvals, permissions |
 | `hooks`, `statusLine`, `enabledPlugins` (mirrored) | model routing, theme, attribution |
 | MCP server definitions (mirrored) | billing |
+| | `claude-mem` memory store (`~/.claude-mem-dsd`, DeepSeek provider) |
 
 Everything is re-synced from the source profile on **every launch**, so a plugin you add
 or an MCP server you edit on the Claude side shows up in the DeepSeek side next time you
@@ -111,10 +112,12 @@ start it. All steps are idempotent.
 ├── profile.env             0600, endpoint + model IDs — the one file you edit
 ├── claude/                 the profile itself (CLAUDE_CONFIG_DIR)
 ├── link-ccd-skills.sh      per-skill symlinks, idempotent
-└── merge-ccd-config.py     mirrors hooks / statusLine / plugins / MCP
+├── merge-ccd-config.py     mirrors hooks / statusLine / plugins / MCP
+└── setup-claude-mem.sh     isolated claude-mem store + DeepSeek provider
 
 ~/.local/bin/deepseek-claude   safe permission prompts
 ~/.local/bin/dsd               same, plus --dangerously-skip-permissions
+~/.claude-mem-dsd/             claude-mem store for dsd (only if the plugin is enabled)
 ```
 
 ---
@@ -154,6 +157,39 @@ burns noticeably more reasoning tokens per turn, and that lands on your bill.
 ### Rotate the key
 
 Replace `~/.config/deepseek-claude/api-key`, keep mode `0600`. Nothing else changes.
+
+### claude-mem
+
+If the `claude-mem` plugin is enabled, bootstrap sets up a second store at
+`~/.claude-mem-dsd` on its own worker port (source port + 1, usually `37778`) and points
+it at DeepSeek through claude-mem's `openai-compatible` provider:
+
+- `CLAUDE_MEM_DATA_DIR` / `CLAUDE_MEM_WORKER_PORT` are exported from `profile.env`, so
+  dsd's hooks and MCP tools read and write the dsd store only.
+- `~/.claude-mem-dsd/settings.json` gets `CLAUDE_MEM_PROVIDER=openai-compatible`, the
+  DeepSeek preset, `https://api.deepseek.com/v1`, and the model from
+  `DSD_SMALL_MODEL` (bracketed `[1m]` stripped). `WORK_VIEW_AGENT` is `api` and quota
+  fallback is `off` so it never falls back to the Claude subscription.
+- `~/.claude-mem-dsd/.env` holds `OPENAI_COMPAT_API_KEY` (mode `0600`), synced from
+  `api-key` on every launch by `setup-claude-mem.sh`.
+- ccd keeps `~/.claude-mem` on the Claude subscription provider, untouched.
+
+The two stores are independent; history is not shared. To snapshot ccd's history into
+the dsd store once (stop both workers first, ~4 GB with Chroma):
+
+```bash
+CLAUDE_MEM_DATA_DIR="$HOME/.claude-mem-dsd" CLAUDE_MEM_WORKER_PORT=37778 claude-mem stop
+claude-mem stop
+new="$HOME/.claude-mem-dsd"; old="$HOME/.claude-mem"
+sqlite3 "$old/claude-mem.db" ".backup '$new/claude-mem.db.copy'"
+rm -f "$new/claude-mem.db-wal" "$new/claude-mem.db-shm"
+mv "$new/claude-mem.db.copy" "$new/claude-mem.db"
+sqlite3 "$new/claude-mem.db" "DELETE FROM pending_messages;"   # don't replay old backlog
+mkdir -p "$new/chroma" && rsync -a "$old/chroma/" "$new/chroma/"
+cp -p "$old/chroma-sync-state.json" "$new/chroma-sync-state.json"
+claude-mem start
+CLAUDE_MEM_DATA_DIR="$new" CLAUDE_MEM_WORKER_PORT=37778 claude-mem start
+```
 
 ---
 
@@ -243,6 +279,7 @@ would be lost.
 | Every turn slow and expensive | Prompt caching is not honoured by the endpoint | Lower `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, compact sooner |
 | Plugins installed but commands missing | `enabledPlugins` not mirrored | Re-run `merge-ccd-config.py` |
 | MCP servers show but error | OAuth not re-established in this profile | `/mcp` and log in |
+| `claude-mem` says the Claude Code login ended / observer keeps failing in dsd | claude-mem is still on the `claude` subscription provider reading the keychain | Run `setup-claude-mem.sh` (or re-run bootstrap) and start a new dsd session; check with `verify.sh` |
 
 Full table: [`references/compatibility.md`](skills/deepseek-migration/references/compatibility.md).
 
@@ -269,6 +306,7 @@ skills/deepseek-migration/
 │   ├── bootstrap.sh            build / update / rollback the profile
 │   ├── link-ccd-skills.sh      per-skill symlinks
 │   ├── merge-ccd-config.py     mirror hooks, statusLine, plugins, MCP
+│   ├── setup-claude-mem.sh     isolated claude-mem store + DeepSeek provider
 │   ├── audit-plugins.py        plugin compatibility verdicts
 │   └── verify.sh               post-migration checks, --live
 └── references/

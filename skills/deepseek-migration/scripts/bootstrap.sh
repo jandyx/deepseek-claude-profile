@@ -63,6 +63,7 @@ if (( ROLLBACK )); then
     fi
   fi
   say "Rolled back. Nothing else was touched."
+  say "Kept any claude-mem store (default ~/.claude-mem-dsd); delete it manually if unwanted."
   exit 0
 fi
 
@@ -200,7 +201,7 @@ export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 
 # Mirror ccd's shared config on every launch (skills, plugins, hooks, statusLine, MCP).
 # Best-effort: a sync failure must never block startup.
-for helper in link-ccd-skills.sh merge-ccd-config.py; do
+for helper in link-ccd-skills.sh merge-ccd-config.py setup-claude-mem.sh; do
   [[ -x "$profile_dir/$helper" ]] && { "$profile_dir/$helper" >/dev/null 2>&1 || true; }
 done
 
@@ -220,7 +221,7 @@ install_launcher "$BIN_DIR/dsd" "$DSD_EOF"
 
 # ------------------------------------------------------------------ helpers ---
 step "Sync helpers"
-for helper in link-ccd-skills.sh merge-ccd-config.py; do
+for helper in link-ccd-skills.sh merge-ccd-config.py setup-claude-mem.sh; do
   src="$SCRIPT_DIR/$helper"
   dst="$PROFILE_DIR/$helper"
   [[ -f "$src" ]] || die "missing $src"
@@ -320,6 +321,18 @@ if changed:
     open(set_path, "a").write("\n")
     print("  disabled:", ", ".join(changed))
 PY
+fi
+
+# --------------------------------------------------------------- claude-mem ---
+step "claude-mem"
+if [[ -x "$PROFILE_DIR/setup-claude-mem.sh" ]]; then
+  if (( DRY_RUN )); then
+    say "  would configure an isolated claude-mem store if the plugin is enabled"
+  else
+    "$PROFILE_DIR/setup-claude-mem.sh" || say "  claude-mem setup failed (non-fatal)"
+  fi
+else
+  say "  helper missing, skipped"
 fi
 
 # ------------------------------------------------------------------ zshrc -----

@@ -103,6 +103,31 @@ compactors, review bots). They may construct their own client and read
 `ANTHROPIC_API_KEY` / an SDK default rather than inheriting the profile, which puts
 them in the next category even if the manifest looks harmless.
 
+#### claude-mem
+
+claude-mem runs a global worker in `~/.claude-mem` with its own LLM provider
+setting. By default it uses the `claude` subscription provider (keychain), so in dsd
+it either fails with a stale-login error or bills the Anthropic account. It has no
+per-profile provider switch and both profiles share the `claude` platform source, so
+`CLAUDE_MEM_PROVIDER_BY_SOURCE` does not help. Isolate it with a separate data dir
+and worker:
+
+- `setup-claude-mem.sh` creates `~/.claude-mem-dsd` on port 37778, sets
+  `CLAUDE_MEM_PROVIDER=openai-compatible` + DeepSeek preset + model from
+  `DSD_SMALL_MODEL`, writes `OPENAI_COMPAT_API_KEY` into `.env`, and exports
+  `CLAUDE_MEM_DATA_DIR` / `CLAUDE_MEM_WORKER_PORT` from `profile.env`.
+- Two stores are independent; there is no live sharing. A one-time snapshot copy of
+  `claude-mem.db` + `chroma/` is possible while both workers are stopped (see README),
+  but do not point two workers at one DB — they double-process `pending_messages` and
+  fight over Chroma sync/state. Clear `pending_messages` in the copy so a failed
+  backlog is not replayed against DeepSeek.
+- If you copy the DB, keep `CLAUDE_MEM_CLOUD_SYNC_DEVICE_ID` consistent with the
+  `local_work_view_identity` row in the copied DB or the worker fails to initialize
+  ("Local device identity conflicts with saved work").
+- The provider reads DeepSeek over the OpenAI-compatible `/v1/chat/completions`
+  endpoint; check `/v1/models` for the model ID actually offered (for example
+  `deepseek-flash`, not `deepseek-chat`).
+
 ### PROVIDER-BOUND
 Calls `api.anthropic.com` or bundles `@anthropic-ai/sdk` directly. These bypass the
 profile entirely. Two failure modes, both bad: it errors out, or it **succeeds and
@@ -168,6 +193,9 @@ the Anthropic shape. That is cosmetic; do not chase it.
 | Startup prints `[claude-code:unrecognized_model]` | Claude Code does not recognise a third-party model id | Cosmetic. Ignore it, or silence it by pinning a `claude-*` name and letting DeepSeek map it |
 | Reported session cost looks absurd (e.g. $0.14 for one short turn) | Claude Code prices unknown models against an Anthropic table; `costBasis` comes back `unknown` | Treat cost and HUD spend numbers as fiction on this profile. Use the DeepSeek platform console for real billing |
 | Assistant output is replaced by a plugin notice ("Memory capture paused…", quota warnings) | A plugin's `UserPromptSubmit` hook injects text and the model echoes it | Not a migration bug — it happens on the source profile too. Disable that plugin in the profile, or instruct the model to ignore system notices |
+| `claude-mem` reports the Claude Code login ended / observer keeps failing in dsd | claude-mem still uses `~/.claude-mem` with the `claude` subscription provider reading the keychain | Re-run `setup-claude-mem.sh` or bootstrap, then start a new dsd session; check `verify.sh`. Rotate `api-key` and the helper re-syncs `.env` |
+| dsd memory store is empty after switching provider | The stores are per-profile; history is not shared | Optional one-time snapshot in README, or use one profile/provider if sharing matters |
+| claude-mem worker fails: `Local device identity conflicts with saved work` | Copied DB has a different `CLAUDE_MEM_CLOUD_SYNC_DEVICE_ID` in settings | Match the setting to the DB's `local_work_view_identity.device_id` (or create the store fresh) |
 | Repo's own hooks/settings not loading | `--setting-sources user` is intentional | `dsd --setting-sources user,project,local` for trusted repos |
 | Profile settings get overwritten mid-session | A running session rewrote `.claude.json` | Re-run `merge-ccd-config.py`; it is idempotent and designed for this |
 

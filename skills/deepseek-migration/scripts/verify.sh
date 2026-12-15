@@ -103,6 +103,60 @@ else
   warn "no plugins dir in profile"
 fi
 
+head_ "claude-mem"
+cm_data=""
+cm_port=""
+if [[ -f "$PROFILE_DIR/profile.env" ]]; then
+  cm_data="$( set +u; . "$PROFILE_DIR/profile.env" 2>/dev/null || true; printf '%s' "${CLAUDE_MEM_DATA_DIR:-}" )"
+  cm_port="$( set +u; . "$PROFILE_DIR/profile.env" 2>/dev/null || true; printf '%s' "${CLAUDE_MEM_WORKER_PORT:-}" )"
+fi
+if [[ -n "$cm_data" ]]; then
+  if [[ -d "$cm_data" ]]; then
+    p=$(perm "$cm_data")
+    [[ "$p" == "700" ]] && ok "data dir mode $p" || warn "data dir mode $p, expected 700"
+    if [[ -f "$cm_data/settings.json" ]]; then
+      cm_provider=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("CLAUDE_MEM_PROVIDER",""))' "$cm_data/settings.json" 2>/dev/null)
+      cm_model=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("CLAUDE_MEM_OPENAI_COMPAT_MODEL",""))' "$cm_data/settings.json" 2>/dev/null)
+      cm_url=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("CLAUDE_MEM_OPENAI_COMPAT_BASE_URL",""))' "$cm_data/settings.json" 2>/dev/null)
+      [[ "$cm_provider" == "openai-compatible" ]] && ok "provider $cm_provider" || warn "provider '${cm_provider:-unset}', expected openai-compatible"
+      [[ -n "$cm_model" ]] && ok "model $cm_model" || warn "OPENAI_COMPAT_MODEL empty"
+      [[ -n "$cm_url" ]] && ok "endpoint $cm_url" || warn "OPENAI_COMPAT_BASE_URL empty"
+      src_port=$(python3 -c 'import json,sys
+try: d=json.load(open(sys.argv[1]))
+except Exception: d={}
+print(str(d.get("CLAUDE_MEM_WORKER_PORT") or "37777"))' "${CCD_CLAUDE_MEM_DATA_DIR:-$HOME/.claude-mem}/settings.json" 2>/dev/null)
+      if [[ -n "$cm_port" && "$cm_port" != "$src_port" ]]; then
+        ok "worker port $cm_port (ccd uses $src_port)"
+      else
+        warn "worker port '${cm_port:-unset}' collides with ccd ($src_port)"
+      fi
+    else
+      warn "data dir has no settings.json: $cm_data"
+    fi
+    if [[ -f "$cm_data/.env" ]] && grep -qE '^OPENAI_COMPAT_API_KEY=.+' "$cm_data/.env"; then
+      p=$(perm "$cm_data/.env")
+      [[ "$p" == "600" ]] && ok "DeepSeek key present in .env, mode $p" || warn ".env mode $p, expected 600"
+    else
+      warn "OPENAI_COMPAT_API_KEY missing in $cm_data/.env"
+    fi
+  else
+    warn "data dir missing: $cm_data (created on next dsd launch)"
+  fi
+elif python3 - "$PROFILE_DIR/claude/settings.json" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(1)
+enabled = d.get("enabledPlugins") or {}
+sys.exit(0 if any(k.startswith("claude-mem@") and v for k, v in enabled.items()) else 1)
+PY
+then
+  warn "claude-mem enabled but profile.env has no CLAUDE_MEM_DATA_DIR; run setup-claude-mem.sh"
+else
+  ok "claude-mem not enabled, skipped"
+fi
+
 head_ "Endpoint"
 if [[ -f "$PROFILE_DIR/profile.env" ]]; then
   # shellcheck disable=SC1091
