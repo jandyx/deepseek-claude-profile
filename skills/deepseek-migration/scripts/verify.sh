@@ -157,6 +157,30 @@ else
   ok "claude-mem not enabled, skipped"
 fi
 
+head_ "Cost pricing"
+managed="/Library/Application Support/ClaudeCode/managed-settings.json"
+if [[ ! -f "$PROFILE_DIR/model-pricing.py" ]]; then
+  warn "model-pricing.py helper missing; re-run bootstrap"
+elif [[ -r "$managed" ]] && python3 - "$managed" "$PROFILE_DIR/profile.env" <<'PY'
+import json, sys
+models = ((json.load(open(sys.argv[1])).get("modelPricing") or {}).get("overrides") or {})
+want = []
+try:
+    for line in open(sys.argv[2]):
+        for key in ("DSD_MAIN_MODEL=", "DSD_SMALL_MODEL="):
+            if line.startswith(key):
+                want.append(line.split("=", 1)[1].strip().strip('"').strip("'"))
+except OSError:
+    pass
+want = [w for w in want if w] or ["deepseek-flash[1m]", "deepseek-flash"]
+sys.exit(0 if all(w in models for w in want) else 1)
+PY
+then
+  ok "managed modelPricing present for configured models"
+else
+  warn "managed modelPricing not installed; HUD cost shows Claude list price (see README)"
+fi
+
 head_ "Endpoint"
 if [[ -f "$PROFILE_DIR/profile.env" ]]; then
   # shellcheck disable=SC1091

@@ -95,7 +95,9 @@ Creates, with correct modes (dir `0700`, key `0600`, launchers `0700`):
 - `~/.config/deepseek-claude/claude/` — the profile itself
 - `~/.local/bin/deepseek-claude` — launcher, safe permission prompts
 - `~/.local/bin/dsd` — same, plus `--dangerously-skip-permissions`
-- `link-ccd-skills.sh`, `merge-ccd-config.py`, `setup-claude-mem.sh` — sync helpers, re-run on every launch
+- `link-ccd-skills.sh`, `merge-ccd-config.py`, `setup-claude-mem.sh`, `model-pricing.py` — sync helpers, re-run on every launch
+- `~/.config/deepseek-claude/managed-settings.json` — generated DeepSeek `modelPricing` table (peak/off-peak rates); the system copy needs the one-time `sudo install` shown by bootstrap
+- `~/Library/LaunchAgents/com.deepseek-claude.model-pricing.plist` — macOS agent that re-syncs the peak/off-peak table every 60 s
 - `~/.claude-mem-dsd/` — isolated claude-mem store when the plugin is enabled (see below)
 - a marked alias block in `~/.zshrc` (alias name via `DSD_ALIAS`, default `dsd`)
 
@@ -201,7 +203,9 @@ the most common misconfiguration.
 Tell the user explicitly:
 
 - Billing is DeepSeek's, not the Claude subscription. Both profiles can be used on the
-  same machine, but they are different bills.
+  same machine, but they are different bills. Claude Code's cost display is corrected by
+  the managed `modelPricing` table (DeepSeek rates, peak hours doubled); the provider
+  console is still the real invoice.
 - Isolation is configuration, not security. Same filesystem, same workspace.
 - `--setting-sources user` is what keeps repo-level hooks and plugins out. Changing it
   widens the trust boundary.
@@ -213,7 +217,8 @@ Tell the user explicitly:
 
 Delete the launchers and the profile directory, and remove only the marked alias block
 from `~/.zshrc`. `bootstrap.sh --rollback` does exactly this and keeps any claude-mem
-store (`~/.claude-mem-dsd`) — remove it by hand if the memories should go too.
+store (`~/.claude-mem-dsd`) and the system `managed-settings.json` — remove them by hand
+if the memories and cost table should go too.
 
 Do **not** restore a whole `zshrc` backup — unrelated edits made since will be lost.
 The current setup keeps dated backups under `backups/` for reference only.

@@ -113,6 +113,8 @@ start it. All steps are idempotent.
 ├── claude/                 the profile itself (CLAUDE_CONFIG_DIR)
 ├── link-ccd-skills.sh      per-skill symlinks, idempotent
 ├── merge-ccd-config.py     mirrors hooks / statusLine / plugins / MCP
+├── model-pricing.py        syncs DeepSeek peak/off-peak rates into managed modelPricing
+├── managed-settings.json   generated current-tier JSON for the admin install
 └── setup-claude-mem.sh     isolated claude-mem store + DeepSeek provider
 
 ~/.local/bin/deepseek-claude   safe permission prompts
@@ -153,6 +155,20 @@ DSD_AUTO_COMPACT_WINDOW=786432
 Values match the official [DeepSeek Claude Code guide](https://api-docs.deepseek.com/zh-cn/quick_start/agent_integrations/claude_code),
 except `DSD_EFFORT_LEVEL`, which defaults to `high` instead of the guide's `max` — `max`
 burns noticeably more reasoning tokens per turn, and that lands on your bill.
+
+### Billing and cost display
+
+DeepSeek and OpenCode Go charge double for peak hours: weekdays 01:00–04:00 and
+06:00–10:00 UTC; weekends are off-peak. Claude Code prices an unrecognised model ID at
+its default model's list price unless a managed `modelPricing.overrides` row names the
+exact ID, and that table is static. `model-pricing.py` (run by the launcher and, on
+macOS, every 60 s by a LaunchAgent) rewrites
+`/Library/Application Support/ClaudeCode/managed-settings.json` with the current tier's
+rates for `deepseek-v4.1-flash`, `deepseek-flash`, and `deepseek-flash[1m]`.
+
+The first install needs admin rights. Bootstrap prints the one-time `sudo install`
+line when the managed file is not writable. These rates are for visibility, not an
+invoice — the provider console remains the real bill.
 
 ### Rotate the key
 
@@ -274,7 +290,7 @@ would be lost.
 | `400 model not found` | Wrong model ID, or the gateway rejects `[1m]` | Edit `profile.env`; drop the suffix first |
 | `401` / invalid token | Empty key file, or an inherited token | Check `api-key` mode and contents |
 | `[claude-code:unrecognized_model]` | Claude Code does not know third-party IDs | Cosmetic, ignore |
-| Reported cost looks absurd | Claude Code prices unknown models against an Anthropic table | Trust the DeepSeek console, not the HUD |
+| Reported cost looks absurd | Claude Code prices unknown models at its default model's list price | Let bootstrap install the managed `modelPricing` table (peak/off-peak synced every 60 s); the provider console is still the real bill |
 | Empty content with HTTP 200 | A `thinking` block ate the `max_tokens` budget | Raise `max_tokens` |
 | Every turn slow and expensive | Prompt caching is not honoured by the endpoint | Lower `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, compact sooner |
 | Plugins installed but commands missing | `enabledPlugins` not mirrored | Re-run `merge-ccd-config.py` |
@@ -306,6 +322,7 @@ skills/deepseek-migration/
 │   ├── bootstrap.sh            build / update / rollback the profile
 │   ├── link-ccd-skills.sh      per-skill symlinks
 │   ├── merge-ccd-config.py     mirror hooks, statusLine, plugins, MCP
+│   ├── model-pricing.py        managed modelPricing sync (peak/off-peak)
 │   ├── setup-claude-mem.sh     isolated claude-mem store + DeepSeek provider
 │   ├── audit-plugins.py        plugin compatibility verdicts
 │   └── verify.sh               post-migration checks, --live

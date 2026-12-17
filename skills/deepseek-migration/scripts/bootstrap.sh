@@ -49,6 +49,8 @@ die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
 # ---------------------------------------------------------------- rollback ----
 if (( ROLLBACK )); then
   step "Rollback"
+  run launchctl bootout "gui/$(id -u)/com.deepseek-claude.model-pricing" 2>/dev/null || true
+  run rm -f "$HOME/Library/LaunchAgents/com.deepseek-claude.model-pricing.plist"
   run rm -f "$BIN_DIR/dsd" "$BIN_DIR/deepseek-claude"
   run rm -rf "$PROFILE_DIR"
   if [[ -f "$ZSHRC" ]] && grep -qF "$ALIAS_BEGIN" "$ZSHRC"; then
@@ -63,7 +65,7 @@ if (( ROLLBACK )); then
     fi
   fi
   say "Rolled back. Nothing else was touched."
-  say "Kept any claude-mem store (default ~/.claude-mem-dsd); delete it manually if unwanted."
+  say "Kept any claude-mem store (default ~/.claude-mem-dsd) and the system managed-settings.json; delete them manually if unwanted."
   exit 0
 fi
 
@@ -201,7 +203,7 @@ export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 
 # Mirror ccd's shared config on every launch (skills, plugins, hooks, statusLine, MCP).
 # Best-effort: a sync failure must never block startup.
-for helper in link-ccd-skills.sh merge-ccd-config.py setup-claude-mem.sh; do
+for helper in link-ccd-skills.sh merge-ccd-config.py setup-claude-mem.sh model-pricing.py; do
   [[ -x "$profile_dir/$helper" ]] && { "$profile_dir/$helper" >/dev/null 2>&1 || true; }
 done
 
@@ -221,7 +223,7 @@ install_launcher "$BIN_DIR/dsd" "$DSD_EOF"
 
 # ------------------------------------------------------------------ helpers ---
 step "Sync helpers"
-for helper in link-ccd-skills.sh merge-ccd-config.py setup-claude-mem.sh; do
+for helper in link-ccd-skills.sh merge-ccd-config.py setup-claude-mem.sh model-pricing.py; do
   src="$SCRIPT_DIR/$helper"
   dst="$PROFILE_DIR/$helper"
   [[ -f "$src" ]] || die "missing $src"
@@ -232,6 +234,35 @@ for helper in link-ccd-skills.sh merge-ccd-config.py setup-claude-mem.sh; do
     say "  installed $dst"
   fi
 done
+
+# ----------------------------------------------------------- model pricing ---
+step "Model pricing"
+PRICING="$PROFILE_DIR/model-pricing.py"
+PRICING_AGENT="$HOME/Library/LaunchAgents/com.deepseek-claude.model-pricing.plist"
+if (( DRY_RUN )); then
+  say "  would sync managed modelPricing (DeepSeek peak/off-peak) and install LaunchAgent"
+else
+  python3 "$PRICING" --print > "$PROFILE_DIR/managed-settings.json"
+  chmod 600 "$PROFILE_DIR/managed-settings.json"
+  python3 "$PRICING" --verbose || true
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    mkdir -p "$(dirname "$PRICING_AGENT")"
+    python3 - "$PRICING_AGENT" "$(command -v python3)" "$PRICING" <<'PY'
+import plistlib, sys
+path, python_bin, script = sys.argv[1:]
+with open(path, "wb") as f:
+    plistlib.dump({
+        "Label": "com.deepseek-claude.model-pricing",
+        "ProgramArguments": [python_bin, script],
+        "StartInterval": 60,
+        "RunAtLoad": True,
+    }, f)
+PY
+    launchctl bootout "gui/$(id -u)/com.deepseek-claude.model-pricing" 2>/dev/null || true
+    launchctl bootstrap "gui/$(id -u)" "$PRICING_AGENT" 2>/dev/null || launchctl load -w "$PRICING_AGENT" 2>/dev/null || true
+    say "  installed LaunchAgent $PRICING_AGENT (syncs every 60s)"
+  fi
+fi
 
 # ------------------------------------------------------------ profile files ---
 step "Profile settings"

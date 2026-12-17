@@ -173,7 +173,10 @@ Hooks are plain shell commands. They run under the profile's environment, so:
 
 The status line is a command with the same caveats. Status lines that render cost or
 token counts will show wrong or empty numbers if the gateway does not report usage in
-the Anthropic shape. That is cosmetic; do not chase it.
+the Anthropic shape. Claude Code's own cost figure for unknown model IDs uses its
+default model's list price unless a managed `modelPricing.overrides` row names that ID;
+`model-pricing.py` (installed by bootstrap) keeps those rows in sync with DeepSeek's
+peak/off-peak rates. That is cosmetic; the provider console remains the real bill.
 
 ## Troubleshooting
 
@@ -191,7 +194,7 @@ the Anthropic shape. That is cosmetic; do not chase it.
 | Screenshots or pasted images fail | Text-only model | Use the Claude profile for image work |
 | API returns 200 but content is empty | A `thinking` block consumed the whole `max_tokens` budget before any text block | Raise `max_tokens`. Reasoning builds emit `thinking` first; 16 tokens is nowhere near enough |
 | Startup prints `[claude-code:unrecognized_model]` | Claude Code does not recognise a third-party model id | Cosmetic. Ignore it, or silence it by pinning a `claude-*` name and letting DeepSeek map it |
-| Reported session cost looks absurd (e.g. $0.14 for one short turn) | Claude Code prices unknown models against an Anthropic table; `costBasis` comes back `unknown` | Treat cost and HUD spend numbers as fiction on this profile. Use the DeepSeek platform console for real billing |
+| Reported session cost looks absurd (e.g. $0.14 for one short turn) | Claude Code prices unknown models at its default model's list price; `costBasis` comes back `unknown` | Let bootstrap install the managed `modelPricing` table (`model-pricing.py` syncs DeepSeek peak/off-peak rates every 60 s); soon after install `costBasis` becomes `managed`. Use the provider console for real billing |
 | Assistant output is replaced by a plugin notice ("Memory capture paused…", quota warnings) | A plugin's `UserPromptSubmit` hook injects text and the model echoes it | Not a migration bug — it happens on the source profile too. Disable that plugin in the profile, or instruct the model to ignore system notices |
 | `claude-mem` reports the Claude Code login ended / observer keeps failing in dsd | claude-mem still uses `~/.claude-mem` with the `claude` subscription provider reading the keychain | Re-run `setup-claude-mem.sh` or bootstrap, then start a new dsd session; check `verify.sh`. Rotate `api-key` and the helper re-syncs `.env` |
 | dsd memory store is empty after switching provider | The stores are per-profile; history is not shared | Optional one-time snapshot in README, or use one profile/provider if sharing matters |
